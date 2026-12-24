@@ -31,7 +31,9 @@ behaviour — native speed, no Python runtime, one small binary.
   استخر IP (تست/به‌روزرسانی از گیت‌هاب/افزودن/حذف)، تنظیمات روی
   `config.json` واقعی و AUTO-TEST با دامنه‌ی دلخواه. خطاها به فارسی نشان
   داده می‌شوند (نیاز به ادمین، نبود WinDivert.dll، اشغال بودن پورت و…).
-- ✅ CI ویندوز (`.github/workflows/rust-windows.yml` در ریشه‌ی ریپو): تست‌های
+- ✅ CI ویندوز (`.github/workflows/rust-windows.yml` در ریشه‌ی ریپو؛ یک کپی هم
+  در `rust/.github/workflows/` هست چون اپ گیت‌هاب اجازه‌ی نوشتن فایل workflow
+  ندارد و فایل ریشه باید یک بار دستی از روی آن کپی ساخته شود): تست‌های
   هسته روی لینوکس و ویندوز، ساخت برنامه‌ی Tauri (نصب‌کننده‌ی NSIS/MSI +
   نسخه‌ی قابل‌حمل) و آپلود artifact. برای دانلود: تب **Actions** ریپو →
   اجرای «Rust (Windows GUI + tests)» → بخش **Artifacts** →
