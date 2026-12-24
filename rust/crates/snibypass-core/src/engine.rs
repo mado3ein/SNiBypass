@@ -150,6 +150,7 @@ impl Engine {
         let report = run_update(&mut cfg, Some(&self.pool), options, progress).await;
         if report.ok {
             *self.config.write().unwrap() = cfg;
+            self.restart_if_running().await;
         }
         report
     }
@@ -164,9 +165,23 @@ impl Engine {
         if let Some(report) = &report {
             if report.ok {
                 *self.config.write().unwrap() = cfg;
+                self.restart_if_running().await;
             }
         }
         report
+    }
+
+    /// The WinDivert filter is built from the pool when the relay is
+    /// constructed; if the IP list changed while running, rebuild the relay
+    /// or packets to the new targets bypass the injector (no decoy, DPI
+    /// sees the real SNI) while the UI still shows "running".
+    async fn restart_if_running(&self) {
+        if self.is_running() {
+            self.stop().await;
+            if let Err(e) = self.start().await {
+                crate::slog!("warn", "relay restart after IP update failed: {e}");
+            }
+        }
     }
 
     /// AUTO-TEST: try mask/ghost/off (or a subset) against a real domain.

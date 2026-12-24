@@ -7,8 +7,7 @@
     "109.176.239.73:443",
     "109.176.239.74:443",
     "194.87.44.122:443",
-    "83.217.195.7:443",
-    "104.19.229.21:443"
+    "83.217.195.7:443"
   ],
   "METHOD": "mask",
   "FAKE_SNI": "soft98.ir",
@@ -34,7 +33,9 @@
   "MAX_CONNECTIONS": 256,
   "IDLE_TIMEOUT": 0,
   "EXCLUDE_CLOUDFLARE": true,
-  "UPDATE_SOURCES": [],
+  "UPDATE_SOURCES": [
+    "https://raw.githubusercontent.com/mado3ein/SNiBypass/main/ips.txt"
+  ],
   "UPDATE_VERIFY": true,
   "UPDATE_MAX": 12,
   "UPDATE_TIMEOUT": 10.0,

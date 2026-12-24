@@ -327,7 +327,7 @@ impl DecoyEngine {
             }
         }
         slog!(
-            "debug",
+            "info",
             "ghost decoy: sni={} len={} seq={}",
             arm.sni,
             fake.len(),
@@ -392,7 +392,7 @@ impl DecoyEngine {
                 send(&decoy);
                 self.stats.decoys += 1;
                 slog!(
-                    "debug",
+                    "info",
                     "mask decoy: {} len={} offset={}",
                     note,
                     decoy_payload.len(),

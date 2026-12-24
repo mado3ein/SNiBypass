@@ -159,9 +159,12 @@ async fn add_ip(state: State<'_, AppState>, addr: String) -> Result<UiState, Str
     let mut cfg = state.engine.config();
     let endpoint = norm_endpoint(&addr, cfg.target_port)
         .ok_or_else(|| fa_error(format!("invalid IP endpoint: {addr:?}")))?;
-    if !cfg.target_ips.contains(&endpoint) {
-        cfg.target_ips.push(endpoint);
-    }
+    // The user's own server IP must be tried first; appending it behind the
+    // shipped sample IPs means most connections land on servers that do not
+    // host the client's SNI. Make it primary (front of the pool).
+    cfg.target_ips.retain(|t| t != &endpoint);
+    cfg.target_ips.insert(0, endpoint.clone());
+    cfg.target_ip = endpoint.split(':').next().unwrap_or_default().to_string();
     apply_config(&state, cfg).await
 }
 

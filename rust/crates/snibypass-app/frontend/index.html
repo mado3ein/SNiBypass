@@ -77,6 +77,9 @@
 <main>
   <!-- داشبورد -->
   <section id="tab-dashboard" class="tab active">
+    <div style="margin-bottom:16px;padding:12px 16px;border-radius:10px;background:#2a2110;color:#fcd34d;font-size:14px;line-height:1.9">
+      ⚠ قدم اول: در تب «مخزن IP» آی‌پی سرور خودتان (همان آی‌پی که قبلاً در کانفیگ V2Ray/Xray بود) را اضافه کنید و آی‌پی‌های نمونهٔ پیش‌فرض را حذف کنید؛ رله ترافیک را به آی‌پی‌های همین مخزن می‌فرستد، پس اگر آی‌پی سرور شما در مخزن نباشد اتصال کار نمی‌کند. بعد در کلاینت فقط آدرس را 127.0.0.1 و پورت را 40443 کنید و serverName/Host/UUID را دست نزنید.
+    </div>
     <div class="row">
       <div class="card" style="max-width:400px">
         <h2>کنترل رله</h2>
@@ -91,6 +94,7 @@
           <dt>IP فعال</dt><dd id="activeIp">—</dd>
           <dt>SNI جعلی</dt><dd id="fakeSni">—</dd>
           <dt>اتصال‌ها / failover</dt><dd id="connStats">—</dd>
+          <dt>پکت decoy ارسال‌شده</dt><dd id="decoyStats">—</dd>
         </dl>
       </div>
       <div style="flex:1; min-width:340px; display:flex; flex-direction:column; gap:18px">
@@ -142,7 +146,7 @@
         <label><b>فاصلهٔ بررسی سلامت (ثانیه)</b> HEALTH_INTERVAL</label><input type="number" id="s-health">
         <label><b>حذف IPهای کلودفلر</b> EXCLUDE_CLOUDFLARE</label><input type="checkbox" id="s-cf">
         <label><b>به‌روزرسانی خودکار هنگام شروع</b> AUTO_UPDATE_ON_START</label><input type="checkbox" id="s-auto">
-        <label><b>منابع به‌روزرسانی IP</b> UPDATE_SOURCES (هر خط یک نشانی)</label><input type="text" id="s-sources">
+        <label><b>منابع به‌روزرسانی IP</b> UPDATE_SOURCES (هر خط یک نشانی)</label><textarea id="s-sources" rows="3" style="background:var(--panel2);border:1px solid #22385c;color:var(--text);border-radius:9px;padding:9px 12px;font:inherit;direction:ltr;text-align:left;width:100%"></textarea>
       </div>
       <div style="margin-top:18px"><button class="btn" id="saveBtn">💾 ذخیرهٔ تنظیمات</button> <span id="configPath" style="color:var(--muted);font-size:12px;direction:ltr"></span></div>
     </div>
@@ -240,6 +244,8 @@ function render(){
   $("listenAddr").textContent = s.listen;
   $("fakeSni").textContent = config.FAKE_SNI || "—";
   $("connStats").textContent = `${s.connections} / ${s.failovers} (خطا: ${s.failed_conns})`;
+  $("decoyStats").textContent = s.method === "off" ? "off" :
+    `${s.decoys} (تزریق‌گر: ${s.injector_active ? "فعال" : "غیرفعال"}، خطا: ${s.injector_errors})`;
   const healthy = s.rows.filter(r => r.status === "online")
     .sort((a,b) => (a.latency_ms ?? 1e9) - (b.latency_ms ?? 1e9));
   $("activeIp").textContent = healthy.length

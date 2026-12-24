@@ -32,7 +32,14 @@ use tokio::sync::{watch, Semaphore};
 use tokio::task::JoinSet;
 
 pub const BUFFER_SIZE: usize = 65536;
-pub const CONNECT_STAGGER: Duration = Duration::from_millis(250);
+/// Delay before starting the next candidate in parallel. Deliberately much
+/// larger than classic Happy-Eyeballs (250 ms): pool entries are distinct
+/// servers, not interchangeable addresses of one host, and on high-latency
+/// links a correct first target often needs >250 ms to handshake. A short
+/// stagger lets a wrong-but-fast sample IP win and the ClientHello lands on
+/// a server that does not host the client's SNI. 1.5 s still rescues a hung
+/// first target well before the 4 s connect timeout.
+pub const CONNECT_STAGGER: Duration = Duration::from_millis(1500);
 
 #[derive(Clone, Debug)]
 pub struct ServiceError(pub String);
@@ -96,6 +103,7 @@ pub struct RelayService {
     local_port: AtomicUsize,
     started_at: std::sync::Mutex<Option<Instant>>,
     stop_tx: std::sync::Mutex<Option<watch::Sender<bool>>>,
+    stop_rx: std::sync::Mutex<Option<watch::Receiver<bool>>>,
     tasks: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
     conn_permits: Arc<Semaphore>,
 }
@@ -116,6 +124,7 @@ impl RelayService {
             local_port: AtomicUsize::new(0),
             started_at: std::sync::Mutex::new(None),
             stop_tx: std::sync::Mutex::new(None),
+            stop_rx: std::sync::Mutex::new(None),
             tasks: std::sync::Mutex::new(Vec::new()),
             conn_permits: Arc::new(Semaphore::new(max)),
         }
@@ -165,6 +174,7 @@ impl RelayService {
 
         let (stop_tx, stop_rx) = watch::channel(false);
         *self.stop_tx.lock().unwrap() = Some(stop_tx);
+        *self.stop_rx.lock().unwrap() = Some(stop_rx.clone());
         self.local_port.store(local_port as usize, Ordering::SeqCst);
         *self.started_at.lock().unwrap() = Some(Instant::now());
         self.running.store(true, Ordering::SeqCst);
@@ -260,13 +270,21 @@ impl RelayService {
         tune_socket(&client);
         tune_socket(&upstream);
         self.stats.active.fetch_add(1, Ordering::Relaxed);
-        relay_bidirectional(
-            &mut client,
-            &mut upstream,
-            &self.stats,
-            self.cfg.idle_timeout,
-        )
-        .await;
+        // Stop must terminate live connections too, not just the listener:
+        // otherwise traffic keeps flowing (unmasked, injector closed) after
+        // the user presses Stop or a settings change restarts the relay.
+        let stop_rx = self.stop_rx.lock().unwrap().clone();
+        match stop_rx {
+            Some(mut rx) => {
+                tokio::select! {
+                    _ = relay_bidirectional(&mut client, &mut upstream, &self.stats, self.cfg.idle_timeout) => {}
+                    _ = rx.changed() => {}
+                }
+            }
+            None => {
+                relay_bidirectional(&mut client, &mut upstream, &self.stats, self.cfg.idle_timeout).await;
+            }
+        }
         self.stats.active.fetch_sub(1, Ordering::Relaxed);
         if let Some(port) = local_port {
             self.injector.unregister(port);
@@ -460,12 +478,15 @@ async fn relay_bidirectional(
         Some(Duration::from_secs(u64::from(idle_timeout)))
     };
 
-    async fn pump<R, W>(src: &mut R, dst: &mut W, counter: &AtomicU64, idle: Option<Duration>)
+    /// Returns true on error (Python original closes both sockets then);
+    /// clean EOF half-closes and lets the other direction finish.
+    async fn pump<R, W>(src: &mut R, dst: &mut W, counter: &AtomicU64, idle: Option<Duration>) -> bool
     where
         R: AsyncReadExt + Unpin,
         W: AsyncWriteExt + Unpin,
     {
         let mut buf = vec![0u8; BUFFER_SIZE].into_boxed_slice();
+        let mut errored = false;
         loop {
             let read = match idle {
                 Some(limit) => match tokio::time::timeout(limit, src.read(&mut buf)).await {
@@ -475,9 +496,14 @@ async fn relay_bidirectional(
                 None => src.read(&mut buf).await,
             };
             match read {
-                Ok(0) | Err(_) => break,
+                Ok(0) => break,
+                Err(_) => {
+                    errored = true;
+                    break;
+                }
                 Ok(n) => {
                     if dst.write_all(&buf[..n]).await.is_err() {
+                        errored = true;
                         break;
                     }
                     counter.fetch_add(n as u64, Ordering::Relaxed);
@@ -485,12 +511,18 @@ async fn relay_bidirectional(
             }
         }
         let _ = dst.shutdown().await; // half-close: propagate EOF, keep other direction
+        errored
     }
 
-    tokio::join!(
-        pump(&mut client_r, &mut up_w, &stats.bytes_up, idle),
-        pump(&mut up_r, &mut client_w, &stats.bytes_down, idle),
-    );
+    let mut up = Box::pin(pump(&mut client_r, &mut up_w, &stats.bytes_up, idle));
+    let mut down = Box::pin(pump(&mut up_r, &mut client_w, &stats.bytes_down, idle));
+    let (mut up_done, mut down_done) = (false, false);
+    while !up_done || !down_done {
+        tokio::select! {
+            r = &mut up, if !up_done => { up_done = true; if r { break; } }
+            r = &mut down, if !down_done => { down_done = true; if r { break; } }
+        }
+    }
 }
 
 #[cfg(test)]
