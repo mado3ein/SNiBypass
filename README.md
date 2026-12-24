@@ -57,7 +57,7 @@
 | OS | Windows 10/11 (64-bit) |
 | Python | 3.10 or newer |
 | Privileges | Administrator for `mask` and `ghost` (WinDivert) — `off` works without admin |
-| Main dependency | `pydivert>=3.0` (auto-installed by `SNiBypass.bat` if missing) |
+| Main dependency | `pydivert==3.0.0` (auto-installed by `SNiBypass.bat` if missing) |
 | Client | A V2Ray/Xray config with TLS |
 
 ---
@@ -383,7 +383,7 @@ SNiBypass/
 ├─ run.py                 CLI / menu entry point
 ├─ config.json            Default settings (optimal profile + shared IP source)
 ├─ ips.txt                Shared GitHub IP list (edit & commit to update users)
-├─ requirements.txt       pydivert>=3.0
+├─ requirements.txt       pydivert==3.0.0 with a SHA-256 hash
 ├─ README.md · LICENSE (GPL-3.0) · NOTICE
 └─ snibypass/
    ├─ config.py           Config model + CLOUDFLARE_V4 + optimal profile + method metadata
