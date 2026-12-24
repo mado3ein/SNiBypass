@@ -1,0 +1,28 @@
+[package]
+name = "snibypass-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "GUI-agnostic core of SNiBypass: SNI-spoof local relay (mask/ghost/off), smart multi-IP failover, GitHub IP sync"
+
+[features]
+default = ["http", "tester"]
+# HTTPS fetching for the IP updater / DoH. Disable for a leaner build
+# (local-file sources and system DNS still work).
+http = ["dep:ureq"]
+# AUTO-TEST (real TLS handshake via rustls). Disable for the leanest core /
+# to compile-check the WinDivert layer without a C toolchain for `ring`.
+tester = ["dep:rustls"]
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util", "signal"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+socket2 = "0.5"
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "2", optional = true, default-features = false, features = ["tls", "socks-proxy"] }
+
+[target.'cfg(windows)'.dependencies]
+# No extra crates: WinDivert.dll is loaded dynamically (see injector_windows.rs),
+# so the binary also runs (method=off) where the driver/DLL is absent.

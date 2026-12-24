@@ -1,0 +1,15 @@
+[package]
+name = "snibypass-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Headless CLI front-end for snibypass-core (the GUI prototypes bind to the same core)"
+
+[[bin]]
+name = "snibypass"
+path = "src/main.rs"
+
+[dependencies]
+snibypass-core = { path = "../snibypass-core" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time"] }

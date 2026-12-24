@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SNiBypass</title>
+<style>
+  :root{
+    --bg:#0b1220; --panel:#111c30; --panel2:#16253d; --accent:#22d3ee;
+    --green:#34d399; --amber:#fbbf24; --red:#f87171; --text:#e2e8f0; --muted:#94a3b8;
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  body{background:var(--bg); color:var(--text); font-family:"Vazirmatn",Tahoma,"Noto Sans Arabic",sans-serif; min-height:100vh}
+  header{padding:14px 22px 0; border-bottom:1px solid var(--panel2)}
+  .title-row{display:flex; align-items:center; gap:12px}
+  h1{font-size:26px; color:var(--accent); direction:ltr}
+  .subtitle{color:var(--muted); font-size:13px}
+  .status{margin-inline-start:auto; font-weight:700}
+  .status.running{color:var(--green)} .status.stopped{color:var(--red)}
+  nav{display:flex; gap:6px; margin-top:12px}
+  nav button{background:none; border:none; color:var(--muted); font:inherit; font-size:15px;
+    padding:8px 16px; cursor:pointer; border-bottom:2px solid transparent}
+  nav button.active{color:var(--text); border-bottom-color:var(--accent)}
+  main{padding:20px 22px}
+  .tab{display:none} .tab.active{display:block}
+  .row{display:flex; gap:18px; flex-wrap:wrap}
+  .card{background:var(--panel); border-radius:12px; padding:16px; flex:1; min-width:320px}
+  .card h2{font-size:13px; color:var(--muted); margin-bottom:14px; font-weight:700}
+  #toggleBtn{width:100%; height:56px; border:none; border-radius:12px; font:inherit;
+    font-size:22px; font-weight:800; cursor:pointer; background:var(--green); color:#000}
+  #toggleBtn.stop{background:var(--red)}
+  .methods{display:flex; gap:8px; margin:14px 0}
+  .methods button{flex:1; padding:9px; border-radius:9px; border:1px solid var(--panel2);
+    background:var(--panel2); color:var(--muted); font:inherit; cursor:pointer; direction:ltr}
+  .methods button.active{color:#000; background:var(--accent); font-weight:700}
+  .kv{display:grid; grid-template-columns:auto 1fr; gap:8px 18px; font-size:14px}
+  .kv dt{color:var(--muted)} .kv dd{direction:ltr; text-align:right; font-family:Consolas,monospace}
+  .stats{display:grid; grid-template-columns:1fr 1fr; gap:18px 28px}
+  .stat .label{color:var(--muted); font-size:12px}
+  .stat .value{font-size:27px; font-weight:800; direction:ltr; text-align:right}
+  .accent{color:var(--accent)} .green{color:var(--green)} .amber{color:var(--amber)} .red{color:var(--red)}
+  .log{font-family:Consolas,monospace; font-size:12.5px; direction:ltr; text-align:left;
+    color:var(--muted); white-space:pre-wrap; max-height:380px; overflow:auto; line-height:1.7}
+  .toolbar{display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px; align-items:center}
+  .btn{background:var(--panel2); color:var(--text); border:1px solid #22385c; border-radius:9px;
+    padding:9px 16px; font:inherit; font-size:14px; cursor:pointer}
+  .btn:hover{border-color:var(--accent)}
+  input[type=text],input[type=number]{background:var(--panel2); border:1px solid #22385c; color:var(--text);
+    border-radius:9px; padding:9px 12px; font:inherit; direction:ltr; text-align:left}
+  table{width:100%; border-collapse:collapse; font-size:14px}
+  th{color:var(--muted); text-align:right; padding:8px 10px; border-bottom:1px solid var(--panel2)}
+  td{padding:9px 10px; border-bottom:1px solid #0e1830}
+  td.mono{font-family:Consolas,monospace; direction:ltr; text-align:right}
+  tr.selected td{background:#13263f}
+  .form{display:grid; grid-template-columns:280px 1fr; gap:14px 22px; align-items:center; font-size:14px}
+  .form label{color:var(--muted)} .form label b{color:var(--text); font-weight:600}
+  .form input[type=text]{width:100%}
+  #autoResult{font-family:Consolas,monospace; direction:ltr; text-align:left; color:var(--green);
+    white-space:pre-wrap; line-height:1.8; display:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="title-row">
+    <h1>SNiBypass</h1>
+    <span class="subtitle">رابط گرافیکی — هستهٔ Rust</span>
+    <span id="status" class="status stopped">● متوقف</span>
+  </div>
+  <nav>
+    <button data-tab="dashboard" class="active">داشبورد</button>
+    <button data-tab="pool">مخزن IP</button>
+    <button data-tab="settings">تنظیمات</button>
+    <button data-tab="log">گزارش و تست خودکار</button>
+  </nav>
+</header>
+<div id="error" style="display:none;margin:14px 22px 0;padding:12px 16px;border-radius:10px;background:#3b1220;color:#fda4af;white-space:pre-wrap;font-size:14px"></div>
+<main>
+  <!-- داشبورد -->
+  <section id="tab-dashboard" class="tab active">
+    <div class="row">
+      <div class="card" style="max-width:400px">
+        <h2>کنترل رله</h2>
+        <button id="toggleBtn">▶&nbsp; شروع</button>
+        <div class="methods" id="methods">
+          <button data-method="mask" class="active">mask</button>
+          <button data-method="ghost">ghost</button>
+          <button data-method="off">off</button>
+        </div>
+        <dl class="kv">
+          <dt>آدرس شنود</dt><dd id="listenAddr">127.0.0.1:40443</dd>
+          <dt>IP فعال</dt><dd id="activeIp">—</dd>
+          <dt>SNI جعلی</dt><dd id="fakeSni">—</dd>
+          <dt>اتصال‌ها / failover</dt><dd id="connStats">—</dd>
+        </dl>
+      </div>
+      <div style="flex:1; min-width:340px; display:flex; flex-direction:column; gap:18px">
+        <div class="card">
+          <h2>آمار زنده</h2>
+          <div class="stats">
+            <div class="stat"><div class="label">دانلود</div><div class="value accent" id="down">0.0 Mbps</div></div>
+            <div class="stat"><div class="label">آپلود</div><div class="value green" id="up">0.0 Mbps</div></div>
+            <div class="stat"><div class="label">اتصال‌های فعال</div><div class="value" id="conns">0</div></div>
+            <div class="stat"><div class="label">مدت اجرا</div><div class="value" id="uptime">—</div></div>
+          </div>
+        </div>
+        <div class="card">
+          <h2>آخرین گزارش‌ها</h2>
+          <div class="log" id="recentLog"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- مخزن IP -->
+  <section id="tab-pool" class="tab">
+    <div class="toolbar">
+      <button class="btn" id="probeBtn">⟳ تست همهٔ IPها</button>
+      <button class="btn" id="updateBtn">⇩ به‌روزرسانی از گیت‌هاب</button>
+      <input type="text" id="newIp" placeholder="IP:port" style="width:170px">
+      <button class="btn" id="addBtn">＋ افزودن</button>
+      <button class="btn" id="removeBtn">－ حذف انتخاب‌شده</button>
+    </div>
+    <div class="card">
+      <h2>مخزن مقصدها</h2>
+      <table>
+        <thead><tr><th></th><th>IP:port</th><th>تأخیر</th><th>وضعیت</th><th>خطاها</th></tr></thead>
+        <tbody id="ipTable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- تنظیمات -->
+  <section id="tab-settings" class="tab">
+    <div class="card">
+      <h2>تنظیمات (config.json)</h2>
+      <div class="form">
+        <label><b>پورت شنود</b> LISTEN_PORT</label><input type="number" id="s-listen">
+        <label><b>پورت مقصد</b> TARGET_PORT</label><input type="number" id="s-target">
+        <label><b>SNIهای جعلی</b> FAKE_SNIS</label><input type="text" id="s-snis">
+        <label><b>مهلت اتصال (ثانیه)</b> CONNECT_TIMEOUT</label><input type="number" step="0.1" id="s-timeout">
+        <label><b>تعداد تلاش مجدد</b> CONNECT_RETRIES</label><input type="number" id="s-retries">
+        <label><b>فاصلهٔ بررسی سلامت (ثانیه)</b> HEALTH_INTERVAL</label><input type="number" id="s-health">
+        <label><b>حذف IPهای کلودفلر</b> EXCLUDE_CLOUDFLARE</label><input type="checkbox" id="s-cf">
+        <label><b>به‌روزرسانی خودکار هنگام شروع</b> AUTO_UPDATE_ON_START</label><input type="checkbox" id="s-auto">
+        <label><b>منابع به‌روزرسانی IP</b> UPDATE_SOURCES (هر خط یک نشانی)</label><input type="text" id="s-sources">
+      </div>
+      <div style="margin-top:18px"><button class="btn" id="saveBtn">💾 ذخیرهٔ تنظیمات</button> <span id="configPath" style="color:var(--muted);font-size:12px;direction:ltr"></span></div>
+    </div>
+  </section>
+
+  <!-- گزارش -->
+  <section id="tab-log" class="tab">
+    <div class="toolbar">
+      <input type="text" id="testDomain" value="www.google.com" style="width:200px" placeholder="domain">
+      <button class="btn" id="autoBtn">🧪 اجرای تست خودکار (AUTO-TEST)</button>
+      <button class="btn" id="clearBtn">پاک‌کردن گزارش</button>
+    </div>
+    <div class="card" id="autoCard" style="display:none; margin-bottom:18px">
+      <h2>نتیجهٔ تست خودکار</h2>
+      <div id="autoResult"></div>
+    </div>
+    <div class="card">
+      <h2>گزارش زنده</h2>
+      <div class="log" id="fullLog"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+// رابط کاربری واقعی: همهٔ داده‌ها از هستهٔ Rust (Engine) می‌آیند.
+// داشبورد هر ثانیه snapshot می‌گیرد؛ گزارش‌ها با رویداد log-entry می‌رسند.
+const invoke = window.__TAURI__?.core?.invoke;
+const listen = window.__TAURI__?.event?.listen;
+
+let snapshot = null, config = {}, logs = [], selected = 0, busy = false;
+let prevBytes = null, prevAt = null;
+
+const $ = id => document.getElementById(id);
+const fmtLog = e => `[${e.level}] ${e.message}`;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function showError(msg){
+  const el = $("error");
+  if(!msg){ el.style.display = "none"; el.textContent = ""; return; }
+  el.style.display = "block"; el.textContent = "⚠ " + msg;
+}
+
+async function call(cmd, args){
+  if(busy) return null;
+  busy = true; document.querySelectorAll("button").forEach(b => b.disabled = true);
+  try{
+    const r = await invoke(cmd, args);
+    showError(null);
+    return r;
+  }catch(e){
+    showError(String(e));
+    return null;
+  }finally{
+    busy = false; document.querySelectorAll("button").forEach(b => b.disabled = false);
+  }
+}
+
+function applyState(s){
+  if(!s) return;
+  snapshot = s.snapshot; config = s.config;
+  logs = s.logs.map(fmtLog);
+  $("configPath").textContent = s.config_path;
+  fillSettings(); render();
+}
+
+function fillSettings(){
+  $("s-listen").value = config.LISTEN_PORT ?? 40443;
+  $("s-target").value = config.TARGET_PORT ?? 443;
+  $("s-snis").value = (config.FAKE_SNIS || []).join(", ");
+  $("s-timeout").value = config.CONNECT_TIMEOUT ?? 4;
+  $("s-retries").value = config.CONNECT_RETRIES ?? 3;
+  $("s-health").value = config.HEALTH_INTERVAL ?? 60;
+  $("s-cf").checked = !!config.EXCLUDE_CLOUDFLARE;
+  $("s-auto").checked = !!config.AUTO_UPDATE_ON_START;
+  $("s-sources").value = (config.UPDATE_SOURCES || []).join(String.fromCharCode(10));
+}
+
+function statusFa(row){
+  if(row.status === "online") return ["سالم", "green"];
+  if(row.status === "offline") return ["آفلاین", "red"];
+  if(row.status === "untested") return ["تست‌نشده", "amber"];
+  return ["در انتظار (" + row.status + ")", "amber"];
+}
+
+function render(){
+  if(!snapshot) return;
+  const s = snapshot;
+  $("status").textContent = s.running ? "● در حال اجرا" : "● متوقف";
+  $("status").className = "status " + (s.running ? "running" : "stopped");
+  const btn = $("toggleBtn");
+  btn.innerHTML = s.running ? "■&nbsp; توقف" : "▶&nbsp; شروع";
+  btn.className = s.running ? "stop" : "";
+  document.querySelectorAll("#methods button").forEach(b =>
+    b.classList.toggle("active", b.dataset.method === s.method));
+  $("listenAddr").textContent = s.listen;
+  $("fakeSni").textContent = config.FAKE_SNI || "—";
+  $("connStats").textContent = `${s.connections} / ${s.failovers} (خطا: ${s.failed_conns})`;
+  const healthy = s.rows.filter(r => r.status === "online")
+    .sort((a,b) => (a.latency_ms ?? 1e9) - (b.latency_ms ?? 1e9));
+  $("activeIp").textContent = healthy.length
+    ? `${healthy[0].target}  (${Math.round(healthy[0].latency_ms)} ms)`
+    : (s.rows.length ? s.rows[0].target : "—");
+  $("recentLog").textContent = logs.slice(-5).join(String.fromCharCode(10));
+  $("fullLog").textContent = logs.join(String.fromCharCode(10));
+  if(selected >= s.rows.length) selected = Math.max(0, s.rows.length - 1);
+  $("ipTable").innerHTML = s.rows.map((r,i)=>{
+    const [label, cls] = statusFa(r);
+    return `<tr class="${i===selected?'selected':''}" data-i="${i}">
+      <td><input type="radio" name="sel" ${i===selected?'checked':''}></td>
+      <td class="mono">${esc(r.target)}</td>
+      <td>${r.latency_ms != null ? Math.round(r.latency_ms)+" ms" : "—"}</td>
+      <td class="${cls}">● ${esc(label)}</td>
+      <td>${r.fails}</td>
+    </tr>`;
+  }).join("");
+  document.querySelectorAll("#ipTable tr").forEach(tr =>
+    tr.onclick = ()=>{ selected = +tr.dataset.i; render(); });
+  // سرعت لحظه‌ای از اختلاف شمارنده‌های بایت هسته
+  const now = performance.now();
+  if(s.running && prevBytes && now > prevAt){
+    const dt = (now - prevAt) / 1000;
+    $("down").textContent = (((s.bytes_down - prevBytes.down) * 8 / dt) / 1e6).toFixed(1) + " Mbps";
+    $("up").textContent = (((s.bytes_up - prevBytes.up) * 8 / dt) / 1e6).toFixed(1) + " Mbps";
+  }
+  if(!s.running){ $("down").textContent = "0.0 Mbps"; $("up").textContent = "0.0 Mbps"; }
+  prevBytes = {down: s.bytes_down, up: s.bytes_up}; prevAt = now;
+  $("conns").textContent = s.active;
+  $("uptime").textContent = s.running ? Math.floor(s.uptime_secs) + "s" : "—";
+}
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = ()=>{
+  document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active", x===b));
+  document.querySelectorAll(".tab").forEach(x=>
+    x.classList.toggle("active", x.id === "tab-"+b.dataset.tab));
+});
+
+$("toggleBtn").onclick = async ()=>{
+  applyState(await call(snapshot?.running ? "stop_relay" : "start_relay"));
+};
+document.querySelectorAll("#methods button").forEach(b => b.onclick = async ()=>{
+  applyState(await call("set_method", {method: b.dataset.method}));
+});
+$("probeBtn").onclick = async ()=> applyState(await call("probe_all"));
+$("updateBtn").onclick = async ()=> applyState(await call("update_ips"));
+$("addBtn").onclick = async ()=>{
+  const v = $("newIp").value.trim(); if(!v) return;
+  $("newIp").value = "";
+  applyState(await call("add_ip", {addr: v}));
+};
+$("removeBtn").onclick = async ()=>{
+  const row = snapshot?.rows[selected]; if(!row) return;
+  applyState(await call("remove_ip", {target: row.target}));
+};
+$("saveBtn").onclick = async ()=>{
+  const settings = {
+    listen_port: +$("s-listen").value,
+    target_port: +$("s-target").value,
+    fake_snis: $("s-snis").value,
+    connect_timeout: +$("s-timeout").value,
+    connect_retries: +$("s-retries").value,
+    health_interval: +$("s-health").value,
+    exclude_cloudflare: $("s-cf").checked,
+    auto_update: $("s-auto").checked,
+    update_sources: $("s-sources").value,
+  };
+  applyState(await call("save_settings", {settings}));
+};
+$("autoBtn").onclick = async ()=>{
+  const result = await call("auto_test", {domain: $("testDomain").value.trim()});
+  if(result != null){
+    $("autoCard").style.display = "block";
+    const el = $("autoResult");
+    el.style.display = "block"; el.textContent = result;
+  }
+  applyState(await invoke("get_state").catch(()=>null));
+};
+$("clearBtn").onclick = async ()=> applyState(await call("clear_logs"));
+
+(async ()=>{
+  if(!invoke){ showError("این صفحه باید داخل برنامهٔ SNiBypass باز شود."); return; }
+  if(listen){
+    await listen("log-entry", e => { logs.push(fmtLog(e.payload)); if(logs.length > 400) logs.splice(0, 100); render(); });
+    await listen("progress", e => { logs.push("[info] " + e.payload); render(); });
+  }
+  applyState(await invoke("get_state"));
+  setInterval(async ()=>{
+    if(busy) return;
+    try{ snapshot = await invoke("get_snapshot"); render(); }catch(_){}
+  }, 1000);
+})();
+</script>
+</body>
+</html>

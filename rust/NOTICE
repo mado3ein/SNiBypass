@@ -1,0 +1,33 @@
+SNiBypass
+Copyright (C) 2026 SNiBypass contributors
+Crafted by @DevMado3ein  (https://t.me/DevMado3ein)
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with
+this program.  If not, see <https://www.gnu.org/licenses/>.
+
+
+Third-party attribution
+-----------------------
+
+The 517-byte synthetic TLS ClientHello template in `snibypass/tls.py` is
+adapted (through the GhostSNI template family, same author) from:
+
+    patterniha/SNI-Spoofing
+    https://github.com/patterniha/SNI-Spoofing
+    Licensed under the GNU General Public License v3.0
+
+The `mask` method clones the real ClientHello and replaces only the SNI with
+an equal-length whitelisted name; the `ghost` method follows the single
+confirmed GhostSNI recipe `ws-ts-ack-tlsalert`.
+
+WinDivert (https://reqrypt.org/windivert.html) is used through the `pydivert`
+Python package. WinDivert is licensed under LGPL-3.0; pydivert is MIT-licensed.
