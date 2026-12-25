@@ -1,0 +1,51 @@
+name: Android (APK)
+
+# Copy for the repo root workflow. The Muse GitHub App cannot write
+# .github/workflows/**, so this file lives at android/.github/workflows/
+# in the repo and must be copied to .github/workflows/android.yml at the
+# repository root (via the GitHub UI) before Actions will run it.
+# It assumes the Android project is in the android/ directory of the repo.
+
+on:
+  push:
+    branches: [rust-gui-rewrite]
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Pin to the wrapper version: AGP 8.5.2 is not compatible with
+          # the latest Gradle that setup-gradle would otherwise install.
+          gradle-version: "8.7"
+      - name: Unit tests
+        run: gradle testDebugUnitTest --stacktrace
+      - name: Build debug APK
+        run: gradle assembleDebug --stacktrace
+      - name: Show APK
+        run: ls -lh app/build/outputs/apk/debug/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SNiBypass-android-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
