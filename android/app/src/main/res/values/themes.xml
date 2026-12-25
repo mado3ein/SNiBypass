@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark palette matching the desktop Tauri UI. -->
+    <color name="bg">#0B1220</color>
+    <color name="surface">#111C30</color>
+    <color name="accent">#22D3EE</color>
+
+    <style name="Theme.SNiBypass" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>
