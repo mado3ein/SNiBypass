@@ -31,6 +31,11 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: android-actions/setup-android@v3
+        with:
+          # v3 defaults to "tools platform-tools"; Google removed the
+          # deprecated "tools" package, so sdkmanager exits 1. Ask only
+          # for platform-tools; the next step installs platform/build-tools.
+          packages: "platform-tools"
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
       - uses: gradle/actions/setup-gradle@v4
