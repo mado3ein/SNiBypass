@@ -12,9 +12,16 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import ir.snibypass.R
+import ir.snibypass.core.IpUpdater
 import ir.snibypass.core.RelayEngine
+import ir.snibypass.data.AppSettings
 import ir.snibypass.data.SettingsStore
 import ir.snibypass.ui.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Process-wide singletons shared by the Activity and the foreground
@@ -45,6 +52,8 @@ object AppState {
  */
 class RelayService : Service() {
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -57,11 +66,48 @@ class RelayService : Service() {
             }
             else -> {
                 startForegroundCompat()
-                val error = AppState.engine(this).start()
-                if (error != null) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                    return START_NOT_STICKY
+                val engine = AppState.engine(this)
+                val store = AppState.settings(this)
+                scope.launch {
+                    // Windows parity: pull fresh IPs from the link on start
+                    // when the pool is still samples or the list is stale.
+                    val settings = store.settings.value
+                    val stale = System.currentTimeMillis() - settings.lastUpdateMs >
+                        AppSettings.UPDATE_MAX_AGE_MS
+                    if ((settings.onlySamples || stale) &&
+                        settings.updateSources.isNotEmpty()
+                    ) {
+                        engine.log(
+                            "info",
+                            "auto-updating IPs from link before start " +
+                                "(samples=${settings.onlySamples} stale=$stale)",
+                        )
+                        val outcome = runCatching {
+                            IpUpdater.updateFromLinks(
+                                sources = settings.updateSources,
+                                probe = { candidates ->
+                                    engine.probePool(
+                                        candidates, settings.connectTimeoutMs,
+                                    )
+                                },
+                                progress = { line -> engine.log("info", line) },
+                            )
+                        }.getOrElse { e ->
+                            engine.log("error", "auto-update failed: ${e.message}")
+                            null
+                        }
+                        if (outcome != null && outcome.ok) {
+                            store.applyLinkUpdate(outcome.entries)
+                            engine.log("info", outcome.messageFa)
+                        } else if (outcome != null) {
+                            engine.log("error", outcome.messageFa)
+                        }
+                    }
+                    val error = engine.start()
+                    if (error != null) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
                 }
             }
         }
@@ -70,6 +116,7 @@ class RelayService : Service() {
 
     override fun onDestroy() {
         AppState.engine(this).stop()
+        scope.cancel()
         super.onDestroy()
     }
 

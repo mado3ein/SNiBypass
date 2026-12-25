@@ -10,31 +10,71 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One upstream endpoint in the pool: the user's own server IP:port. */
+/** Where a pool entry came from. */
+enum class PoolSource(val id: String, val faLabel: String) {
+    /** Fetched from an update link, like the Windows version. */
+    LINK("link", "از لینک"),
+
+    /** Typed in by the user. */
+    MANUAL("manual", "دستی"),
+
+    /** Shipped placeholder, not yet replaced by a link update. */
+    SAMPLE("sample", "نمونه"),
+    ;
+
+    companion object {
+        fun fromId(id: String?): PoolSource =
+            entries.firstOrNull { it.id == id } ?: MANUAL
+    }
+}
+
+/** One upstream endpoint in the pool. */
 data class PoolEntry(
     val host: String,
     val port: Int = 443,
-    /** True for shipped sample IPs that are NOT the user's server. */
-    val sample: Boolean = false,
+    val source: PoolSource = PoolSource.MANUAL,
     val latencyMs: Long? = null,
     val healthy: Boolean? = null,
     val errors: Int = 0,
 ) {
     val label: String get() = "$host:$port"
 
+    /** True for shipped placeholder IPs not yet replaced via link update. */
+    val sample: Boolean get() = source == PoolSource.SAMPLE
+
     fun toJson(): JSONObject = JSONObject()
         .put("host", host)
         .put("port", port)
+        .put("source", source.id)
         .put("sample", sample)
+        .put("latencyMs", latencyMs ?: JSONObject.NULL)
+        .put("healthy", healthy ?: JSONObject.NULL)
 
     companion object {
         fun fromJson(obj: JSONObject): PoolEntry? {
             val host = obj.optString("host").trim()
             if (host.isEmpty()) return null
+            val source = if (obj.has("source")) {
+                PoolSource.fromId(obj.optString("source"))
+            } else if (obj.optBoolean("sample", false)) {
+                PoolSource.SAMPLE
+            } else {
+                PoolSource.MANUAL
+            }
             return PoolEntry(
                 host = host,
                 port = obj.optInt("port", 443).coerceIn(1, 65535),
-                sample = obj.optBoolean("sample", false),
+                source = source,
+                latencyMs = if (obj.isNull("latencyMs")) {
+                    null
+                } else {
+                    obj.optLong("latencyMs")
+                },
+                healthy = if (obj.isNull("healthy")) {
+                    null
+                } else {
+                    obj.optBoolean("healthy")
+                },
             )
         }
 
@@ -82,22 +122,37 @@ data class AppSettings(
     val connectTimeoutMs: Int = 4000,
     val connectRetries: Int = 3,
     val pool: List<PoolEntry> = SAMPLE_POOL,
+    /** Update-link URLs, one per line (Windows UPDATE_SOURCES parity). */
+    val updateSourcesText: String = DEFAULT_UPDATE_SOURCES.joinToString("\n"),
+    /** Epoch ms of the last successful link update, 0 = never. */
+    val lastUpdateMs: Long = 0,
 ) {
     /** True while the pool still contains only shipped sample IPs. */
     val onlySamples: Boolean get() = pool.isEmpty() || pool.all { it.sample }
 
+    val updateSources: List<String>
+        get() = updateSourcesText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+
     companion object {
+        /** Same default source as the Windows version. */
+        val DEFAULT_UPDATE_SOURCES: List<String> = listOf(
+            "https://raw.githubusercontent.com/mado3ein/SNiBypass/main/ips.txt",
+        )
+
+        /** Auto-update on start when the list is older than this (Windows: 6h). */
+        const val UPDATE_MAX_AGE_MS: Long = 6L * 60 * 60 * 1000
+
         /**
-         * Sample endpoints shipped so the UI is not empty. They are NOT the
-         * user's server: the relay forwards to pool IPs, so the user must
-         * add their own server IP:port and remove these. The UI shows a
-         * loud banner until that is done (desktop lesson).
+         * Placeholder endpoints shipped so the UI is not empty. They mirror
+         * the current upstream ips.txt, but until the user runs the link
+         * update (or adds an IP manually) they are treated as samples and
+         * the relay refuses to start with only them.
          */
         val SAMPLE_POOL: List<PoolEntry> = listOf(
-            PoolEntry("109.176.239.73", 443, sample = true),
-            PoolEntry("109.176.239.74", 443, sample = true),
-            PoolEntry("194.87.44.122", 443, sample = true),
-            PoolEntry("83.217.195.7", 443, sample = true),
+            PoolEntry("109.176.239.73", 443, PoolSource.SAMPLE),
+            PoolEntry("109.176.239.74", 443, PoolSource.SAMPLE),
+            PoolEntry("194.87.44.122", 443, PoolSource.SAMPLE),
+            PoolEntry("83.217.195.7", 443, PoolSource.SAMPLE),
         )
     }
 }
@@ -131,6 +186,9 @@ class SettingsStore(context: Context) {
             connectTimeoutMs = prefs.getInt(KEY_CONNECT_TIMEOUT, 4000).coerceIn(500, 30000),
             connectRetries = prefs.getInt(KEY_CONNECT_RETRIES, 3).coerceIn(1, 10),
             pool = pool,
+            updateSourcesText = prefs.getString(KEY_UPDATE_SOURCES, null)
+                ?: AppSettings.DEFAULT_UPDATE_SOURCES.joinToString("\n"),
+            lastUpdateMs = prefs.getLong(KEY_LAST_UPDATE, 0),
         )
     }
 
@@ -148,12 +206,14 @@ class SettingsStore(context: Context) {
             .putInt(KEY_CONNECT_TIMEOUT, next.connectTimeoutMs)
             .putInt(KEY_CONNECT_RETRIES, next.connectRetries)
             .putString(KEY_POOL, arr.toString())
+            .putString(KEY_UPDATE_SOURCES, next.updateSourcesText)
+            .putLong(KEY_LAST_UPDATE, next.lastUpdateMs)
             .apply()
     }
 
     /** Add [entry] as the primary (first) pool endpoint, de-duplicated. */
     fun addPoolEntry(entry: PoolEntry) = update { s ->
-        s.copy(pool = listOf(entry.copy(sample = false)) +
+        s.copy(pool = listOf(entry.copy(source = PoolSource.MANUAL)) +
             s.pool.filterNot { it.host == entry.host && it.port == entry.port })
     }
 
@@ -161,17 +221,41 @@ class SettingsStore(context: Context) {
         s.copy(pool = s.pool.filterNot { it.host == entry.host && it.port == entry.port })
     }
 
-    /** Runtime probe results are kept in memory only (not persisted). */
-    fun applyProbeResults(results: Map<String, Pair<Boolean, Long?>>) {
-        _settings.value = _settings.value.copy(
-            pool = _settings.value.pool.map { entry ->
-                val r = results[entry.label] ?: return@map entry
-                entry.copy(
-                    healthy = r.first,
-                    latencyMs = r.second,
-                    errors = if (r.first) 0 else entry.errors + 1,
-                )
-            }
+    /**
+     * Apply a successful link update: link entries (already probe-sorted)
+     * replace samples and previous link entries; manual entries are kept
+     * first so a hand-entered server is never lost by an update.
+     */
+    fun applyLinkUpdate(linkEntries: List<PoolEntry>) = update { s ->
+        val manual = s.pool.filter { it.source == PoolSource.MANUAL }
+        val merged = (manual + linkEntries)
+            .distinctBy { it.label }
+        s.copy(pool = merged, lastUpdateMs = System.currentTimeMillis())
+    }
+
+    /** Probe results are persisted and the pool is re-sorted fastest-first. */
+    fun applyProbeResults(results: Map<String, Pair<Boolean, Long?>>) = update { s ->
+        val probed = s.pool.map { entry ->
+            val r = results[entry.label] ?: return@map entry
+            entry.copy(
+                healthy = r.first,
+                latencyMs = r.second,
+                errors = if (r.first) 0 else entry.errors + 1,
+            )
+        }
+        s.copy(
+            pool = probed.sortedWith(
+                compareBy(
+                    { entry: PoolEntry ->
+                        when (entry.healthy) {
+                            true -> 0
+                            null -> 1
+                            false -> 2
+                        }
+                    },
+                    { entry: PoolEntry -> entry.latencyMs ?: Long.MAX_VALUE },
+                ),
+            ),
         )
     }
 
@@ -184,5 +268,7 @@ class SettingsStore(context: Context) {
         const val KEY_CONNECT_TIMEOUT = "connect_timeout_ms"
         const val KEY_CONNECT_RETRIES = "connect_retries"
         const val KEY_POOL = "pool_json"
+        const val KEY_UPDATE_SOURCES = "update_sources"
+        const val KEY_LAST_UPDATE = "last_update_ms"
     }
 }

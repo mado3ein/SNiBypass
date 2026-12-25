@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import ir.snibypass.core.BypassMethod
 import ir.snibypass.core.FragmentPlan
+import ir.snibypass.core.IpUpdater
 import ir.snibypass.data.PoolEntry
 import ir.snibypass.service.AppState
 import ir.snibypass.service.RelayService
@@ -175,6 +176,9 @@ private fun AppRoot() {
                         0
                     },
                     errorFa = stats.errorFa,
+                    lastResultFa = stats.lastResultFa,
+                    successfulHandshakes = stats.successfulHandshakes,
+                    zeroDownstreamAttempts = stats.zeroDownstreamAttempts,
                     onMethod = { m -> store.update { it.copy(method = m) } },
                     onToggle = {
                         if (stats.running) {
@@ -189,6 +193,30 @@ private fun AppRoot() {
                 1 -> PoolTab(
                     pool = settings.pool,
                     onlySamples = settings.onlySamples,
+                    updateSourcesText = settings.updateSourcesText,
+                    lastUpdateMs = settings.lastUpdateMs,
+                    onUpdateFromLink = { sourcesText ->
+                        store.update { it.copy(updateSourcesText = sourcesText) }
+                        val outcome = IpUpdater.updateFromLinks(
+                            sources = sourcesText.lines()
+                                .map { line -> line.trim() }
+                                .filter { line -> line.isNotEmpty() },
+                            probe = { candidates ->
+                                engine.probePool(
+                                    candidates,
+                                    store.settings.value.connectTimeoutMs,
+                                )
+                            },
+                            progress = { line -> engine.log("info", line) },
+                        )
+                        if (outcome.ok) {
+                            store.applyLinkUpdate(outcome.entries)
+                            engine.log("info", outcome.messageFa)
+                        } else {
+                            engine.log("error", outcome.messageFa)
+                        }
+                        outcome.messageFa
+                    },
                     onAdd = { entry -> store.addPoolEntry(entry) },
                     onRemove = { entry -> store.removePoolEntry(entry) },
                     onProbe = {
@@ -311,6 +339,9 @@ private fun DashboardTab(
     lastSni: String?,
     uptimeSec: Long,
     errorFa: String?,
+    lastResultFa: String?,
+    successfulHandshakes: Long,
+    zeroDownstreamAttempts: Long,
     onMethod: (BypassMethod) -> Unit,
     onToggle: () -> Unit,
     onGoPool: () -> Unit,
@@ -323,11 +354,38 @@ private fun DashboardTab(
     ) {
         if (onlySamples) {
             WarningBanner(
-                "⚠ هنوز IP سرور خودت را اضافه نکردی! IPهای فعلی فقط نمونه‌اند و " +
-                    "ترافیک به سرور اشتباه می‌رود. اول IP سرورت را با پورت اصلی " +
-                    "کانفیگت در مخزن IP اضافه کن و نمونه‌ها را حذف کن.",
+                "⚠ هنوز IPها از لینک به‌روزرسانی نشده‌اند و IPهای فعلی نمونه‌اند. " +
+                    "در تب «مخزن IP» دکمه «به‌روزرسانی IPها از لینک» را بزن؛ " +
+                    "مثل نسخه ویندوز خودکار گرفته و تست می‌شوند.",
                 onClick = onGoPool,
             )
+        }
+        if (zeroDownstreamAttempts > 0 && successfulHandshakes == 0L) {
+            WarningBanner(
+                "⚠ تا حالا $zeroDownstreamAttempts بار اتصال TCP برقرار شد ولی " +
+                    "سرور هیچ بایتی برنگرداند و هندشیک TLS مرد. برای همین پینگ/" +
+                    "تست سرعت ممکن است عدد نشان بدهد ولی کانفیگ وصل نشود. " +
+                    "IPها را از لینک به‌روز کن و SNiBypass را از VPN کلاینت " +
+                    "V2Ray مستثنا کن (per-app proxy).",
+                onClick = onGoPool,
+            )
+        }
+        if (lastResultFa != null) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Surface2),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    lastResultFa,
+                    color = TextMain,
+                    modifier = Modifier.padding(12.dp),
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                )
+            }
         }
         if (errorFa != null) {
             Card(
@@ -408,6 +466,8 @@ private fun DashboardTab(
                 )
                 InfoRow("آخرین SNI دیده‌شده", lastSni ?: "—")
                 InfoRow("ClientHello تکه‌تکه‌شده", fragmentedHellos.toString())
+                InfoRow("هندشیک موفق (سرور پاسخ داد)", successfulHandshakes.toString())
+                InfoRow("تلاش بدون پاسخ سرور", zeroDownstreamAttempts.toString())
             }
         }
         Card(
@@ -476,6 +536,9 @@ private fun StatBox(label: String, value: String, color: Color) {
 private fun PoolTab(
     pool: List<PoolEntry>,
     onlySamples: Boolean,
+    updateSourcesText: String,
+    lastUpdateMs: Long,
+    onUpdateFromLink: suspend (String) -> String,
     onAdd: (PoolEntry) -> Unit,
     onRemove: (PoolEntry) -> Unit,
     onProbe: suspend () -> String,
@@ -485,12 +548,20 @@ private fun PoolTab(
     var probing by remember { mutableStateOf(false) }
     var probeMessage by remember { mutableStateOf<String?>(null) }
     var addMessage by remember { mutableStateOf<String?>(null) }
+    var sourcesText by remember(updateSourcesText) { mutableStateOf(updateSourcesText) }
+    var updating by remember { mutableStateOf(false) }
+    var updateMessage by remember { mutableStateOf<String?>(null) }
     val probeScope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+    ) {
         if (onlySamples) {
             WarningBanner(
-                "این‌ها IP نمونه‌اند، نه سرور تو. IP سرور خودت را با پورت اصلی " +
-                    "کانفیگت اضافه کن (مثل 1.2.3.4:443) و نمونه‌ها را حذف کن.",
+                "این‌ها IP نمونه‌اند. لازم نیست دستی IP وارد کنی؛ دکمه " +
+                    "«به‌روزرسانی IPها از لینک» را بزن تا مثل نسخه ویندوز " +
+                    "خودکار گرفته، تست و سریع‌ترین‌ها ذخیره شوند.",
             )
         }
         Card(
@@ -505,14 +576,95 @@ private fun PoolTab(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    "افزودن IP جدید",
+                    "به‌روزرسانی IPها از لینک",
                     color = TextMain,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "IP سرور خودت را با پورت اصلی کانفیگت وارد کن؛ IP جدید " +
-                        "اول مخزن (اصلی) می‌شود و ذخیره می‌ماند.",
+                    "مثل نسخه ویندوز: لیست IP از لینک گرفته می‌شود، IPهای " +
+                        "کلادفلر و نامعتبر حذف، بقیه اسکن و سریع‌ترین‌ها " +
+                        "در مخزن ذخیره می‌شوند. IP دستی تو پاک نمی‌شود.",
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 19.sp,
+                )
+                OutlinedTextField(
+                    value = sourcesText,
+                    onValueChange = { sourcesText = it },
+                    label = { Text("لینک‌های به‌روزرسانی (هر خط یک لینک)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 1,
+                    maxLines = 4,
+                )
+                Button(
+                    onClick = {
+                        if (!updating) {
+                            updating = true
+                            updateMessage = "در حال به‌روزرسانی IPها از لینک…"
+                            probeScope.launch {
+                                updateMessage = try {
+                                    onUpdateFromLink(sourcesText)
+                                } catch (e: Exception) {
+                                    "به‌روزرسانی ناموفق بود: ${e.message}"
+                                }
+                                updating = false
+                            }
+                        }
+                    },
+                    enabled = !updating,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Accent, contentColor = Color.Black,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                ) {
+                    Text(
+                        if (updating) "در حال به‌روزرسانی…" else "⟳ به‌روزرسانی IPها از لینک",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                if (lastUpdateMs > 0) {
+                    val fmt = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US)
+                    Text(
+                        "آخرین به‌روزرسانی موفق: ${fmt.format(Date(lastUpdateMs))}",
+                        color = TextMuted,
+                        fontSize = 12.sp,
+                    )
+                }
+                updateMessage?.let {
+                    Text(
+                        it,
+                        color = if (updating) Amber else Green,
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp,
+                    )
+                }
+            }
+        }
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Surface),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+        ) {
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "افزودن دستی IP (اختیاری)",
+                    color = TextMain,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "فقط اگر IP خاصی داری؛ وگرنه به‌روزرسانی از لینک کافی است. " +
+                        "IP دستی اول مخزن می‌شود و با به‌روزرسانی لینک پاک نمی‌شود.",
                     color = TextMuted,
                     fontSize = 12.sp,
                     lineHeight = 19.sp,
@@ -520,7 +672,7 @@ private fun PoolTab(
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it; inputError = null; addMessage = null },
-                    label = { Text("IP سرور تو:پورت") },
+                    label = { Text("IP:پورت") },
                     placeholder = { Text("1.2.3.4:443") },
                     singleLine = true,
                     isError = inputError != null,
@@ -537,8 +689,7 @@ private fun PoolTab(
                             onAdd(entry)
                             input = ""
                             inputError = null
-                            addMessage = "IP ${entry.label} اضافه شد و اصلی مخزن است. " +
-                                "اگر نمونه‌ها هنوز هستند، «حذف نمونه‌ها» را بزن."
+                            addMessage = "IP ${entry.label} اضافه شد و اصلی مخزن است."
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -550,7 +701,7 @@ private fun PoolTab(
                         .height(52.dp),
                 ) {
                     Text(
-                        "＋ افزودن IP جدید",
+                        "＋ افزودن دستی IP",
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -600,7 +751,8 @@ private fun PoolTab(
         Spacer(Modifier.height(8.dp))
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .height(380.dp)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -626,7 +778,9 @@ private fun PoolTab(
                             )
                             Text(
                                 buildString {
-                                    if (entry.sample) append("نمونه — سرور تو نیست · ")
+                                    append(entry.source.faLabel)
+                                    append(" · ")
+                                    if (entry.sample) append("هنوز از لینک به‌روز نشده · ")
                                     append(
                                         when (entry.healthy) {
                                             true -> "سالم · ${entry.latencyMs ?: "—"} ms"

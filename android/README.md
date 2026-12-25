@@ -12,14 +12,22 @@ permission**, with a Persian RTL UI.
 
 برنامه یک رله TCP محلی روی `127.0.0.1:40443` اجرا می‌کند. در کلاینت
 V2Ray/Xray فقط آدرس را `127.0.0.1` و پورت را `40443` می‌کنی؛ رله اتصال را
-به IP سرور خودت (که در «مخزن IP» وارد کرده‌ای) می‌فرستد و اولین
-`ClientHello` TLS را **تکه‌تکه** ارسال می‌کند تا DPI نتواند نام دامنه
-(SNI) را بخواند.
+به IPهای مخزن می‌فرستد و اولین `ClientHello` TLS را **تکه‌تکه** ارسال
+می‌کند تا DPI نتواند نام دامنه (SNI) را بخواند. IPها مثل نسخه ویندوز
+**از لینک به‌روزرسانی** می‌شوند (پیش‌فرض:
+`https://raw.githubusercontent.com/mado3ein/SNiBypass/main/ips.txt`)؛
+لازم نیست دستی IP وارد کنی.
 
 The app runs a local TCP relay on `127.0.0.1:40443`. In your V2Ray/Xray
 client you only change the address to `127.0.0.1` and the port to `40443`;
-the relay forwards to your own server IP (entered in the IP pool) and sends
-the first TLS `ClientHello` **fragmented** so DPI cannot read the SNI.
+the relay forwards to pool IPs and sends the first TLS `ClientHello`
+**fragmented** so DPI cannot read the SNI. IPs **update from a link** like
+the Windows version (default:
+`https://raw.githubusercontent.com/mado3ein/SNiBypass/main/ips.txt`) —
+no manual IP entry needed. If a target accepts TCP but never answers the
+handshake, the relay replays the ClientHello to the next pool IP instead
+of leaving a dead connection (the "ping shows numbers but the config
+never connects" case), and the dashboard/log say exactly what happened.
 
 ### روش‌ها / Methods
 
@@ -50,9 +58,11 @@ ClientHello fragmentation is what PattNG does without root (via Xray-core
 ## راه‌اندازی / Usage
 
 1. برنامه را نصب و اجرا کن.
-2. **مهم:** در تب «مخزن IP»، IP سرور خودت را با پورت اصلی کانفیگت اضافه
-   کن (مثل `1.2.3.4:443`) و IPهای نمونه را حذف کن. رله ترافیک را به
-   IPهای مخزن می‌فرستد؛ نمونه‌ها سرور تو نیستند و با آن‌ها کار نمی‌کند.
+2. **مهم:** در تب «مخزن IP» دکمه «به‌روزرسانی IPها از لینک» را بزن تا
+   مثل نسخه ویندوز لیست IP از لینک گرفته، IPهای کلادفلر/نامعتبر حذف،
+   بقیه اسکن و سریع‌ترین‌ها ذخیره شوند. هنگام شروع رله هم اگر لیست
+   نمونه‌ای یا قدیمی‌تر از ۶ ساعت باشد، خودکار به‌روزرسانی می‌شود.
+   افزودن دستی IP فقط گزینه اختیاری است و با به‌روزرسانی پاک نمی‌شود.
 3. در داشبورد روش «دستور PattNG» را نگه دار و «شروع» را بزن. اعلان
    برنامه یعنی رله در پس‌زمینه زنده است.
 4. در کلاینت V2Ray/Xray فقط `address` را `127.0.0.1` و `port` را
@@ -66,9 +76,12 @@ ClientHello fragmentation is what PattNG does without root (via Xray-core
    داخل رله قابل انجام نیستند).
 
 1. Install and open the app.
-2. **Important:** in the IP pool tab, add your own server IP with your
-   config's original port (e.g. `1.2.3.4:443`) and delete the sample IPs.
-   The relay forwards to pool IPs; the samples are not your server.
+2. **Important:** in the IP pool tab press "به‌روزرسانی IPها از لینک"
+   (update IPs from link) so the list is fetched, Cloudflare/invalid
+   entries are dropped, the rest are probed and the fastest are saved —
+   same as Windows. Starting the relay also auto-updates when the pool is
+   still samples or older than 6 hours. Manual IP entry is optional and
+   survives link updates.
 3. Keep the PattNG method on the dashboard and press Start.
 4. In your V2Ray/Xray client change only address to `127.0.0.1` and port
    to `40443`. Do not touch `serverName` or other TLS settings.
