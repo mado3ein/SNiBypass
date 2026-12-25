@@ -484,6 +484,7 @@ private fun PoolTab(
     var inputError by remember { mutableStateOf<String?>(null) }
     var probing by remember { mutableStateOf(false) }
     var probeMessage by remember { mutableStateOf<String?>(null) }
+    var addMessage by remember { mutableStateOf<String?>(null) }
     val probeScope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         if (onlySamples) {
@@ -492,43 +493,76 @@ private fun PoolTab(
                     "کانفیگت اضافه کن (مثل 1.2.3.4:443) و نمونه‌ها را حذف کن.",
             )
         }
-        Row(
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Surface),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it; inputError = null },
-                label = { Text("IP سرور تو:پورت") },
-                placeholder = { Text("1.2.3.4:443") },
-                singleLine = true,
-                isError = inputError != null,
-                supportingText = { inputError?.let { Text(it, color = Red) } },
-                modifier = Modifier.weight(1f),
-            )
-            Button(
-                onClick = {
-                    val entry = PoolEntry.parse(input)
-                    if (entry == null) {
-                        inputError = "قالب درست نیست؛ مثل 1.2.3.4:443"
-                    } else {
-                        onAdd(entry)
-                        input = ""
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Accent, contentColor = Color.Black,
-                ),
-            ) { Text("افزودن") }
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "افزودن IP جدید",
+                    color = TextMain,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "IP سرور خودت را با پورت اصلی کانفیگت وارد کن؛ IP جدید " +
+                        "اول مخزن (اصلی) می‌شود و ذخیره می‌ماند.",
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 19.sp,
+                )
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it; inputError = null; addMessage = null },
+                    label = { Text("IP سرور تو:پورت") },
+                    placeholder = { Text("1.2.3.4:443") },
+                    singleLine = true,
+                    isError = inputError != null,
+                    supportingText = { inputError?.let { Text(it, color = Red) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    onClick = {
+                        val entry = PoolEntry.parse(input)
+                        if (entry == null) {
+                            inputError = "قالب درست نیست؛ مثل 1.2.3.4:443 وارد کن."
+                            addMessage = null
+                        } else {
+                            onAdd(entry)
+                            input = ""
+                            inputError = null
+                            addMessage = "IP ${entry.label} اضافه شد و اصلی مخزن است. " +
+                                "اگر نمونه‌ها هنوز هستند، «حذف نمونه‌ها» را بزن."
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Accent, contentColor = Color.Black,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                ) {
+                    Text(
+                        "＋ افزودن IP جدید",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                addMessage?.let { Text(it, color = Green, fontSize = 13.sp, lineHeight = 20.sp) }
+            }
         }
         Row(
             modifier = Modifier.padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedButton(
+            Button(
                 onClick = {
                     if (!probing) {
                         probing = true
@@ -544,6 +578,9 @@ private fun PoolTab(
                     }
                 },
                 enabled = !probing && pool.isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Accent, contentColor = Color.Black,
+                ),
             ) { Text(if (probing) "در حال اسکن…" else "اسکن همه IPها") }
             if (pool.any { it.sample }) {
                 OutlinedButton(
