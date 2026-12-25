@@ -249,8 +249,9 @@ class RelayEngine(
             var established: Triple<Socket, PoolEntry, ByteArray>? = null
             for ((index, entry) in candidates.withIndex()) {
                 val attempt = tryTarget(entry, first, settings, connId)
-                if (attempt.socket != null) {
-                    established = Triple(attempt.socket, entry, attempt.firstDown)
+                val attemptSocket = attempt.socket
+                if (attemptSocket != null) {
+                    established = Triple(attemptSocket, entry, attempt.firstDown)
                     connUp += first.size
                     break
                 }

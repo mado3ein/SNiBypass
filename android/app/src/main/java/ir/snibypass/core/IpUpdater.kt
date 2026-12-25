@@ -208,24 +208,40 @@ object IpUpdater {
         val stripped = text.trim().trimStart('\uFEFF')
         if (stripped.isEmpty()) return emptyList()
         val out = mutableListOf<String>()
-        // JSON objects carrying host + separate port fields.
+        // JSON objects carrying host + separate port fields, merged in
+        // document order with bare IPv4 tokens (mixed JSON arrays).
         if (stripped.contains('{')) {
-            for (match in JSON_HOST.findAll(stripped)) {
-                val host = match.groupValues[1].trim()
-                if (host.contains(':')) {
-                    out.add(host)
-                } else {
-                    // Look for a port in the same object (next ~120 chars).
-                    val tail = stripped.substring(
-                        match.range.last + 1,
-                        minOf(stripped.length, match.range.last + 121),
-                    )
-                    val port = JSON_PORT.find(tail.substringBefore('}'))
-                        ?.groupValues?.get(1)
-                    out.add(if (port != null) "$host:$port" else host)
+            val hostMatches = JSON_HOST.findAll(stripped).toList()
+            if (hostMatches.isNotEmpty()) {
+                val hostRanges = hostMatches.map { it.range }
+                val items = mutableListOf<Pair<Int, String>>()
+                for (match in hostMatches) {
+                    val host = match.groupValues[1].trim()
+                    val value = if (host.contains(':')) {
+                        host
+                    } else {
+                        // Port in the same object (next ~120 chars).
+                        val tail = stripped.substring(
+                            match.range.last + 1,
+                            minOf(stripped.length, match.range.last + 121),
+                        )
+                        val port = JSON_PORT.find(tail.substringBefore('}'))
+                            ?.groupValues?.get(1)
+                        if (port != null) "$host:$port" else host
+                    }
+                    items.add(match.range.first to value)
                 }
+                val normalized = PoolEntry.normalizeDigits(stripped)
+                for (token in IPV4_TOKEN.findAll(normalized)) {
+                    val insideHost = hostRanges.any {
+                        token.range.first in it
+                    }
+                    if (!insideHost) {
+                        items.add(token.range.first to token.value)
+                    }
+                }
+                return items.sortedBy { it.first }.map { it.second }
             }
-            if (out.isNotEmpty()) return out
         }
         for (rawLine in stripped.lines()) {
             val line = rawLine.substringBefore('#').trim()
