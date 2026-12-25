@@ -38,9 +38,20 @@ data class PoolEntry(
             )
         }
 
+        /** Persian/Arabic-Indic digits -> ASCII, so fa keyboards work. */
+        fun normalizeDigits(text: String): String = buildString(text.length) {
+            for (c in text) append(
+                when (c) {
+                    in '\u06F0'..'\u06F9' -> '0' + (c - '\u06F0')
+                    in '\u0660'..'\u0669' -> '0' + (c - '\u0660')
+                    else -> c
+                },
+            )
+        }
+
         /** Parse "1.2.3.4", "1.2.3.4:8443" or a hostname. Null if invalid. */
         fun parse(text: String, defaultPort: Int = 443): PoolEntry? {
-            val raw = text.trim()
+            val raw = normalizeDigits(text).trim()
             if (raw.isEmpty()) return null
             val host: String
             val port: Int

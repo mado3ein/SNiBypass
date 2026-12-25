@@ -156,3 +156,27 @@ class TlsHelloTest {
         return false
     }
 }
+
+class PoolEntryParseTest {
+    @Test
+    fun parsesIpAndPort() {
+        val e = ir.snibypass.data.PoolEntry.parse("1.2.3.4:8443")
+        assertEquals("1.2.3.4", e?.host)
+        assertEquals(8443, e?.port)
+    }
+
+    @Test
+    fun parsesPersianDigits() {
+        // fa keyboard digits must not make scan/add silently fail.
+        val e = ir.snibypass.data.PoolEntry.parse("\u06F1.\u06F2.\u06F3.\u06F4:\u06F4\u06F4\u06F3")
+        assertEquals("1.2.3.4", e?.host)
+        assertEquals(443, e?.port)
+    }
+
+    @Test
+    fun rejectsGarbage() {
+        assertNull(ir.snibypass.data.PoolEntry.parse(""))
+        assertNull(ir.snibypass.data.PoolEntry.parse("1.2.3.4:99999"))
+        assertNull(ir.snibypass.data.PoolEntry.parse("http://1.2.3.4"))
+    }
+}

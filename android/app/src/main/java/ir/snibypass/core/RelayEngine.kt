@@ -99,8 +99,12 @@ class RelayEngine(
     fun start(): String? {
         if (running) return null
         val settings = settingsProvider()
-        if (settings.pool.isEmpty()) {
-            val msg = "مخزن IP خالی است؛ اول IP سرور خودت را اضافه کن."
+        if (settings.pool.isEmpty() || settings.onlySamples) {
+            // Starting with only sample IPs guarantees failure: traffic
+            // would go to someone else's server. Refuse loudly instead.
+            val msg = "اول IP سرور خودت را در مخزن IP اضافه کن و نمونه‌ها را حذف کن؛ " +
+                "با IP نمونه کانفیگ وصل نمی‌شود."
+            log("error", "start refused: pool has no user server IP")
             publish(errorFa = msg)
             return msg
         }
@@ -176,6 +180,11 @@ class RelayEngine(
             val connected = connectUpstream(settings)
             if (connected == null) {
                 log("error", "no reachable target in pool")
+                publish(
+                    errorFa = "به هیچ IP مخزن وصل نشد. IP سرور و پورت را بررسی کن؛ " +
+                        "اگر VPN کلاینت V2Ray روشن است، SNiBypass را از VPN آن " +
+                        "مستثنا کن (per-app proxy) وگرنه اتصال در حلقه می‌افتد.",
+                )
                 return
             }
             upstream = connected.first
@@ -184,13 +193,19 @@ class RelayEngine(
                 activeTarget = entry.label,
                 activeLatencyMs = connected.third,
             )
-            publish()
+            publish(errorFa = null)
             log("info", "connection -> ${entry.label} (${connected.third} ms)")
 
             // Read the first chunk (ideally the whole ClientHello record)
             // before pumping, so it can be fragmented.
             val first = readFirstChunk(client)
-            if (first.isNotEmpty()) {
+            if (first.isEmpty()) {
+                log(
+                    "warn",
+                    "client sent nothing within ${FIRST_READ_TIMEOUT_MS}ms; " +
+                        "check the config really points at 127.0.0.1:${settings.listenPort}",
+                )
+            } else {
                 writeFragmented(upstream.getOutputStream(), first, settings)
             }
             pumpBoth(client, upstream)
@@ -360,13 +375,17 @@ class RelayEngine(
         pool.map { entry ->
             async(Dispatchers.IO) {
                 val started = System.currentTimeMillis()
-                val ok = runCatching {
+                val failure = runCatching {
                     Socket().use { socket ->
                         socket.connect(
                             InetSocketAddress(entry.host, entry.port), timeoutMs,
                         )
                     }
-                }.isSuccess
+                }.exceptionOrNull()
+                val ok = failure == null
+                if (!ok) {
+                    log("warn", "probe ${entry.label} failed: ${failure?.message}")
+                }
                 entry.label to (ok to if (ok) {
                     System.currentTimeMillis() - started
                 } else {

@@ -114,7 +114,6 @@ private fun AppRoot() {
     val stats by engine.stats.collectAsState()
     val logs by engine.logs.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
-    val scope = rememberCoroutineScope()
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -193,14 +192,21 @@ private fun AppRoot() {
                     onAdd = { entry -> store.addPoolEntry(entry) },
                     onRemove = { entry -> store.removePoolEntry(entry) },
                     onProbe = {
-                        scope.launch {
-                            val results = engine.probePool(
-                                settings.pool, settings.connectTimeoutMs,
-                            )
-                            store.applyProbeResults(results)
-                            val ok = results.values.count { it.first }
-                            engine.log("info", "health probe: $ok/${results.size} reachable")
-                        }
+                        val results = engine.probePool(
+                            store.settings.value.pool,
+                            store.settings.value.connectTimeoutMs,
+                        )
+                        store.applyProbeResults(results)
+                        val ok = results.values.count { it.first }
+                        engine.log("info", "health probe: $ok/${results.size} reachable")
+                        "اسکن تمام شد: $ok از ${results.size} IP در دسترس است." +
+                            if (ok == 0) {
+                                " اگر VPN کلاینت V2Ray روشن است، اسکن از داخل تونل " +
+                                    "انجام می‌شود و نتیجه اشتباه است؛ SNiBypass را از " +
+                                    "VPN آن مستثنا کن."
+                            } else {
+                                ""
+                            }
                     },
                 )
 
@@ -426,6 +432,13 @@ private fun DashboardTab(
             }
         }
         Spacer(Modifier.height(12.dp))
+        WarningBanner(
+            "مهم: اگر کلاینت V2Ray در حالت VPN است، در تنظیمات per-app proxy آن " +
+                "برنامه SNiBypass را مستثنا (bypass) کن؛ وگرنه اتصال این برنامه هم " +
+                "داخل تونل می‌افتد و کانفیگ وصل نمی‌شود. یا کلاینت را در حالت " +
+                "proxy-only بگذار.",
+        )
+        Spacer(Modifier.height(6.dp))
         Text(
             "در کلاینت V2Ray/Xray فقط آدرس را 127.0.0.1 و پورت را " +
                 "${listenLabel.substringAfter(':')} کن؛ serverName و بقیه تنظیمات TLS دست نخورد. " +
@@ -465,10 +478,13 @@ private fun PoolTab(
     onlySamples: Boolean,
     onAdd: (PoolEntry) -> Unit,
     onRemove: (PoolEntry) -> Unit,
-    onProbe: () -> Unit,
+    onProbe: suspend () -> String,
 ) {
     var input by remember { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
+    var probing by remember { mutableStateOf(false) }
+    var probeMessage by remember { mutableStateOf<String?>(null) }
+    val probeScope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         if (onlySamples) {
             WarningBanner(
@@ -512,12 +528,37 @@ private fun PoolTab(
             modifier = Modifier.padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedButton(onClick = onProbe) { Text("تست همه IPها") }
+            OutlinedButton(
+                onClick = {
+                    if (!probing) {
+                        probing = true
+                        probeMessage = "در حال اسکن IPها…"
+                        probeScope.launch {
+                            probeMessage = try {
+                                onProbe()
+                            } catch (e: Exception) {
+                                "اسکن ناموفق بود: ${e.message}"
+                            }
+                            probing = false
+                        }
+                    }
+                },
+                enabled = !probing && pool.isNotEmpty(),
+            ) { Text(if (probing) "در حال اسکن…" else "اسکن همه IPها") }
             if (pool.any { it.sample }) {
                 OutlinedButton(
                     onClick = { pool.filter { it.sample }.forEach(onRemove) },
                 ) { Text("حذف نمونه‌ها") }
             }
+        }
+        probeMessage?.let {
+            Text(
+                it,
+                color = if (probing) Amber else TextMuted,
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
         }
         Spacer(Modifier.height(8.dp))
         LazyColumn(
@@ -547,17 +588,20 @@ private fun PoolTab(
                                 fontSize = 15.sp,
                             )
                             Text(
-                                when {
-                                    entry.sample -> "نمونه — سرور تو نیست"
-                                    entry.healthy == true ->
-                                        "سالم · ${entry.latencyMs ?: "—"} ms"
-                                    entry.healthy == false -> "در دسترس نیست"
-                                    else -> "تست نشده"
+                                buildString {
+                                    if (entry.sample) append("نمونه — سرور تو نیست · ")
+                                    append(
+                                        when (entry.healthy) {
+                                            true -> "سالم · ${entry.latencyMs ?: "—"} ms"
+                                            false -> "در دسترس نیست"
+                                            null -> "اسکن نشده"
+                                        },
+                                    )
                                 },
                                 color = when {
-                                    entry.sample -> Amber
                                     entry.healthy == true -> Green
                                     entry.healthy == false -> Red
+                                    entry.sample -> Amber
                                     else -> TextMuted
                                 },
                                 fontSize = 12.sp,

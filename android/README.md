@@ -57,6 +57,10 @@ ClientHello fragmentation is what PattNG does without root (via Xray-core
    برنامه یعنی رله در پس‌زمینه زنده است.
 4. در کلاینت V2Ray/Xray فقط `address` را `127.0.0.1` و `port` را
    `40443` کن. `serverName` و بقیه تنظیمات TLS دست نخورد.
+   **مهم (حلقه VPN):** اگر کلاینت در حالت VPN است، در تنظیمات
+   per-app proxy آن، برنامه SNiBypass را مستثنا (bypass) کن؛ وگرنه
+   اتصال خروجی رله هم داخل تونل VPN می‌افتد و کانفیگ وصل نمی‌شود و
+   اسکن IP هم نتیجه اشتباه می‌دهد. یا کلاینت را proxy-only بگذار.
 5. برای نتیجه بهتر در کانفیگ کلاینت: `fingerprint` را `unsafe` و
    `alpn` را `http/1.1` بگذار (این‌ها تنظیمات TLS خود کلاینت‌اند و از
    داخل رله قابل انجام نیستند).
