@@ -2,13 +2,13 @@
   "LISTEN_HOST": "127.0.0.1",
   "LISTEN_PORT": 40443,
   "TARGET_PORT": 443,
-  "TARGET_IP": "185.207.197.240",
+  "TARGET_IP": "109.176.239.74",
   "TARGET_IPS": [
-    "109.176.239.73:443",
     "109.176.239.74:443",
-    "194.87.44.122:443",
-    "83.217.195.7:443",
-    "104.19.229.21:443"
+    "109.176.239.73:443",
+    "72.56.118.137:443",
+    "89.19.217.170:443",
+    "129.101.123.68:443"
   ],
   "METHOD": "mask",
   "FAKE_SNI": "soft98.ir",
@@ -34,13 +34,15 @@
   "MAX_CONNECTIONS": 256,
   "IDLE_TIMEOUT": 0,
   "EXCLUDE_CLOUDFLARE": true,
-  "UPDATE_SOURCES": [],
+  "UPDATE_SOURCES": [
+    "https://github.com/mado3ein/SNiBypass/blob/main/ips.txt"
+  ],
   "UPDATE_VERIFY": true,
   "UPDATE_MAX": 12,
   "UPDATE_TIMEOUT": 10.0,
   "AUTO_UPDATE_ON_START": true,
   "UPDATE_MAX_AGE_HOURS": 6.0,
-  "LAST_UPDATE": "",
+  "LAST_UPDATE": "2026-12-27 00:25:04",
   "LOG_LEVEL": "info",
   "LOG_FILE": "",
   "QUIET": false,
