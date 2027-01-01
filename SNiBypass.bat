@@ -39,7 +39,7 @@ if errorlevel 1 (
 python -c "import pydivert" >nul 2>&1
 if errorlevel 1 (
     echo   Installing dependency: pydivert ...
-    python -m pip install -r "%~dp0requirements.txt"
+    python -m pip install --require-hashes -r "%~dp0requirements.txt"
     if errorlevel 1 (
         echo   pip install failed - check your internet connection.
         pause

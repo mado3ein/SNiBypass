@@ -1,1 +1,1 @@
-pydivert>=3.0
+pydivert==3.0.0 --hash=sha256:2da7fe1124b773de3846ef534d4621b8cc4278b07f7a317e78b6fdacf2f643ff
