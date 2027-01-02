@@ -1,0 +1,16 @@
+# SNiBypass target IP list
+# Maintained by @iMoh4mm4d - Telegram channel: @DevMado3ein
+#
+# Edit this file on GitHub (pencil icon -> Commit changes); users pull it from
+# the app via [4] UPDATE IPs FROM GITHUB -> [1] Update now, or automatically
+# on start when their list is older than UPDATE_MAX_AGE_HOURS (6 hours).
+#
+# Format: one IP or IP:port per line. Comments start with #.
+# Invalid, private, reserved, duplicate and (by default) Cloudflare IPs are
+# filtered out automatically, then the remaining IPs are probed and the
+# fastest live ones are saved.
+104.19.229.0:443
+109.176.239.73:443
+109.176.239.74:443
+194.87.44.122:443
+83.217.195.7:443

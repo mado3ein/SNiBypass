@@ -1,0 +1,10 @@
+/target
+config.json
+*.log
+WinDivert.dll
+WinDivert64.sys
+# Generated at build time (see scripts/make-icons.py, scripts/fetch-windivert.ps1)
+crates/snibypass-app/src-tauri/icons/*.png
+crates/snibypass-app/src-tauri/icons/*.ico
+crates/snibypass-app/src-tauri/windivert/
+crates/snibypass-app/src-tauri/gen/

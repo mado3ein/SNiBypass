@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/snibypass-core", "crates/snibypass-cli", "crates/snibypass-app/src-tauri"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+authors = ["SNiBypass contributors (original: @DevMado3ein)"]
+
+# Release profile tuned for a small, fast single binary (GUI builds inherit it).
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
